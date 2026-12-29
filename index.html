@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Responde en vivo</title>
+<meta name="description" content="Entra y responde la pregunta desde tu celular. Es anónimo.">
+<meta property="og:title" content="Responde en vivo">
+<meta property="og:description" content="Entra y responde la pregunta desde tu celular. Es anónimo.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 5h24v17H14l-7 6v-6H4z' fill='%230f5c4a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<main class="oyente" id="app"><p class="suave">Cargando…</p></main>
+<script src="config.js"></script><script src="lib/supabase.js"></script><script src="comun.js"></script>
+<script>
+const app = $("app"), code = new URLSearchParams(location.search).get("sala");
+if (!code) {
+  const inp = h("input", { id: "cod", maxLength: 6, autocomplete: "off", autocapitalize: "characters", required: true });
+  app.replaceChildren(h("h1", {}, "Entra a una sala"),
+    h("form", { className: "pila", onsubmit: e => { e.preventDefault(); location.search = "?sala=" + encodeURIComponent(inp.value.trim().toUpperCase()); } },
+      h("label", { htmlFor: "cod" }, "Código de la sala"), inp, h("button", { className: "pri enviar" }, "Entrar")),
+    h("p", { className: "suave" }, "¿Vas a dar la charla? ", h("a", { href: "orador.html" }, "Entra como orador")));
+} else {
+  const titulo = h("p", { className: "suave" }), cuerpo = h("div", { className: "pila" }), resul = h("div", { className: "pila" }), red = h("p", { className: "error", role: "status", hidden: true }, "Sin conexión. Reintentando…");
+  app.replaceChildren(titulo, cuerpo, resul, red);
+  let firma, firmaR;
+  const MSG = { cerrada: "Esta pregunta ya se cerró.", repetida: "Ya habías respondido esta pregunta.", invalida: "Revisa tu respuesta e intenta de nuevo.", llena: "Esta pregunta ya no admite más respuestas." };
+
+  function formulario(q) {
+    let opcion = null;
+    const err = h("p", { className: "error", role: "alert" });
+    const boton = h("button", { className: "pri enviar", type: "submit", disabled: true }, "Enviar respuesta");
+    let campo;
+    if (q.type === "opcion") {
+      campo = h("div", { className: "ops", role: "group", "aria-label": "Opciones" }, q.options.map((o, i) => h("button", { type: "button", "aria-pressed": "false", onclick: e => {
+        opcion = i; boton.disabled = false;
+        campo.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+      } }, o)));
+    } else {
+      campo = h("textarea", { maxLength: 300, "aria-label": "Tu respuesta", placeholder: "Escribe tu respuesta", oninput: () => { boton.disabled = !campo.value.trim(); } });
+    }
+    return h("form", { className: "pila", onsubmit: async e => {
+      e.preventDefault(); boton.disabled = true; boton.textContent = "Enviando…"; err.textContent = "";
+      try {
+        const r = await API.responder(q.id, q.type === "abierta" ? campo.value : null, opcion);
+        if (r !== "ok") err.textContent = MSG[r] || MSG.invalida;
+        actualizar();
+      } catch { err.textContent = "No se pudo enviar. Revisa tu conexión e intenta otra vez."; }
+      boton.disabled = false; boton.textContent = "Enviar respuesta";
+    } }, campo, err, boton, h("p", { className: "suave chico" }, "Es anónimo: no se pide ni se muestra tu nombre."));
+  }
+
+  const actualizar = cadaRato(async () => {
+    const s = await API.verSala(code), q = s?.question;
+    const f = JSON.stringify([!!s, q?.id, q?.text, q?.options, q?.is_open, q?.answered]);
+    titulo.textContent = s?.title || "";
+    if (f !== firma) {
+      firma = f;
+      cuerpo.replaceChildren(...(!s ? [h("h1", {}, "No encontramos esta sala"), h("p", {}, "Revisa que el enlace esté completo o pide el código otra vez."), h("a", { className: "btn", href: "index.html" }, "Escribir un código")]
+        : !q ? [h("h1", { className: "preg" }, "Espera la pregunta"), h("p", {}, "Aparecerá aquí sola cuando el orador la lance. No cierres esta página.")]
+        : [h("h1", { className: "preg" }, q.text), q.answered ? h("p", { className: "caja", role: "status" }, "Respuesta enviada. La siguiente pregunta aparecerá aquí.")
+          : q.is_open ? formulario(q) : h("p", { className: "caja" }, "Esta pregunta está cerrada.")]));
+    }
+    const ver = q?.results && (q.answered || !q.is_open) ? q : null, fr = JSON.stringify([ver?.id, ver?.results]);
+    if (fr !== firmaR) {
+      firmaR = fr;
+      resul.replaceChildren(...(!ver ? [] : [h("h2", {}, "Respuestas"), ver.type === "opcion" ? barras(ver.options, ver.results)
+        : ver.results.length ? h("div", { className: "pila" }, ver.results.map(t => h("p", { className: "voz" }, t))) : h("p", { className: "suave" }, "Aún no hay respuestas publicadas.")]));
+    }
+  }, 4000, e => { red.hidden = !e; });
+}
+</script>
+</body>
+</html>

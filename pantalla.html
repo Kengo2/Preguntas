@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pantalla</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 5h24v17H14l-7 6v-6H4z' fill='%230f5c4a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body class="pantalla" id="app">
+<script src="config.js"></script><script src="lib/supabase.js"></script><script src="lib/qrcode.js"></script><script src="comun.js"></script>
+<script>
+const app = $("app"), id = new URLSearchParams(location.search).get("id");
+let firma, vistas = new Set(), qAnterior;
+cadaRato(async () => {
+  if (!await API.usuario()) { location.href = "orador.html"; return; }
+  const s = await API.sala(id);
+  if (!s) { app.replaceChildren(h("h1", {}, "Esta sala no existe o no es tuya")); return; }
+  const q = s.active_question_id && (await API.preguntas(id)).find(q => q.id === s.active_question_id);
+  const rs = q ? (await API.respuestas(q.id)).filter(r => r.status === "visible") : [];
+  const f = JSON.stringify([s.title, q, rs]); if (f === firma) return; firma = f;
+  const url = enlaceSala(s.code);
+  if (!q) { app.replaceChildren(h("div", { className: "espera" }, qr(url), h("div", {}, h("h1", {}, s.title), h("p", { className: "meta" }, "Escanea el código y responde desde tu celular"), h("p", { className: "codigo" }, s.code)))); qAnterior = null; return; }
+  const cambio = qAnterior !== q.id; if (cambio) vistas = new Set(rs.map(r => r.id)); qAnterior = q.id;
+  app.replaceChildren(h("div", { className: "cab" }, h("div", { className: "pila" }, h("h1", { className: "preg" }, q.text), h("p", { className: "meta" }, plural(rs.length, "respuesta", "respuestas") + (q.is_open ? "" : " · Pregunta cerrada"))), h("div", { className: "unete" }, qr(url), s.code)),
+    q.type === "opcion" ? barras(q.options, contar(q, rs)) : rs.length ? h("div", { className: "muro" }, rs.map(r => h("p", { className: "voz" + (vistas.has(r.id) ? "" : " nueva") }, r.text))) : h("p", { className: "meta" }, "Las respuestas aparecerán aquí."));
+  rs.forEach(r => vistas.add(r.id));
+  if (cambio) scrollTo(0, 0);
+}, 2000);
+</script>
+</body>
+</html>

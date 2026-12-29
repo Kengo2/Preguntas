@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panel del orador</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 5h24v17H14l-7 6v-6H4z' fill='%230f5c4a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<p class="aviso" id="demo" hidden>Modo demo: todo se guarda solo en este navegador y el enlace no sirve en otros celulares. Para usarla de verdad, sigue README.md.</p>
+<main id="app"><p class="entrada">Cargando…</p></main>
+<dialog id="dlg" aria-labelledby="dlgT"></dialog>
+<script src="config.js"></script><script src="lib/supabase.js"></script><script src="lib/qrcode.js"></script><script src="comun.js"></script>
+<script>
+const app = $("app"), dlg = $("dlg"); $("demo").hidden = !DEMO;
+const salaId = new URLSearchParams(location.search).get("id");
+// Ejecuta una acción de botón y avisa si falla
+const hacer = fn => async e => { const b = e?.currentTarget; if (b) b.disabled = true; try { await fn(); } catch (x) { console.error(x); alert("No se pudo completar la acción. Revisa tu conexión e intenta otra vez."); } if (b) b.disabled = false; };
+
+function login() {
+  const em = h("input", { id: "em", type: "email", autocomplete: "username", required: true }), pw = h("input", { id: "pw", type: "password", autocomplete: "current-password", required: true }), err = h("p", { className: "error", role: "alert" });
+  app.replaceChildren(h("form", { className: "entrada pila", onsubmit: async e => {
+    e.preventDefault(); err.textContent = "";
+    try { await API.entrar(em.value.trim(), pw.value); iniciar(); }
+    catch (x) { err.textContent = x.status === 400 ? "Correo o contraseña incorrectos." : "No se pudo entrar. Revisa tu conexión e intenta otra vez."; }
+  } }, h("h1", {}, "Panel del orador"), h("div", {}, h("label", { htmlFor: "em" }, "Correo"), em), h("div", {}, h("label", { htmlFor: "pw" }, "Contraseña"), pw), err, h("button", { className: "pri" }, "Entrar"),
+    h("p", { className: "suave chico" }, "Las cuentas las crea el administrador de la página.")));
+}
+
+async function listaSalas() {
+  const salas = await API.salas(), t = h("input", { id: "nt", maxLength: 120, required: true, placeholder: "Ej.: Charla de emprendimiento" });
+  app.replaceChildren(h("div", { className: "panel" },
+    h("div", { className: "fila entre" }, h("h1", {}, CONFIG.NOMBRE), !DEMO && h("button", { onclick: hacer(async () => { await API.salir(); login(); }) }, "Cerrar sesión")),
+    h("form", { className: "caja pila", onsubmit: e => { e.preventDefault(); if (t.value.trim()) hacer(async () => { location.search = "?id=" + (await API.crearSala(t.value.trim())).id; })(); } },
+      h("div", {}, h("label", { htmlFor: "nt" }, "Nombre de la nueva sala"), t), h("div", {}, h("button", { className: "pri" }, "Crear sala"))),
+    h("h2", {}, "Tus salas"),
+    salas.length ? h("div", { className: "pila" }, salas.map(s => h("div", { className: "caja fila entre" },
+      h("div", {}, h("h3", {}, s.title), h("p", { className: "suave chico" }, `Código ${s.code} · ${new Date(s.created_at).toLocaleDateString("es-EC")}`)),
+      h("div", { className: "fila" }, h("a", { className: "btn", href: "?id=" + s.id }, "Abrir"),
+        h("button", { className: "peligro", onclick: () => confirm(`¿Eliminar "${s.title}" con todas sus preguntas y respuestas? No se puede deshacer.`) && hacer(async () => { await API.borrarSala(s.id); await listaSalas(); })() }, "Eliminar")))))
+      : h("p", { className: "suave" }, "Todavía no tienes salas. Crea la primera arriba.")));
+}
+
+function formPregunta(q, listo) {
+  const txt = h("textarea", { id: "qt", maxLength: 300, required: true, value: q?.text || "" });
+  const tipo = h("select", { id: "qk", onchange: () => { if (tipo.value === "sino") poner(["Sí", "No"]); pinta(); } }, h("option", { value: "abierta" }, "Abierta (texto)"), h("option", { value: "opcion" }, "Opción múltiple"), h("option", { value: "sino" }, "Sí / No"));
+  const ops = h("div", { className: "pila" }), mas = h("button", { type: "button", onclick: () => { agrega(""); pinta(); ops.lastChild.querySelector("input").focus(); } }, "Agregar opción");
+  const err = h("p", { className: "error", role: "alert" });
+  const agrega = v => { const f = h("div", { className: "fila", style: "flex-wrap:nowrap" }, h("input", { maxLength: 100, value: v, "aria-label": "Opción" }), h("button", { type: "button", "aria-label": "Quitar opción", onclick: () => { f.remove(); pinta(); } }, "Quitar")); ops.append(f); };
+  const poner = l => { ops.replaceChildren(); l.forEach(agrega); };
+  const zona = h("div", { className: "pila" }, h("label", {}, "Opciones (de 2 a 8)"), ops, h("div", {}, mas));
+  const pinta = () => { zona.hidden = tipo.value === "abierta"; mas.disabled = ops.children.length >= 8; };
+  poner(q?.options.length ? q.options : ["", ""]); tipo.value = q?.type || "abierta"; pinta();
+  dlg.replaceChildren(h("form", { className: "pila", onsubmit: async e => {
+    e.preventDefault();
+    const type = tipo.value === "abierta" ? "abierta" : "opcion", options = type === "abierta" ? [] : [...ops.querySelectorAll("input")].map(i => i.value.trim()).filter(Boolean);
+    if (!txt.value.trim()) return err.textContent = "Escribe la pregunta.";
+    if (type === "opcion" && options.length < 2) return err.textContent = "Escribe al menos dos opciones.";
+    try { await listo({ text: txt.value.trim(), type, options }); dlg.close(); } catch (x) { console.error(x); err.textContent = "No se pudo guardar. Intenta otra vez."; }
+  } }, h("h2", { id: "dlgT" }, q ? "Editar pregunta" : "Nueva pregunta"), h("div", {}, h("label", { htmlFor: "qt" }, "Pregunta"), txt), h("div", {}, h("label", { htmlFor: "qk" }, "Tipo de respuesta"), tipo), zona, err,
+    h("div", { className: "fila" }, h("button", { className: "pri" }, "Guardar"), h("button", { type: "button", onclick: () => dlg.close() }, "Cancelar"))));
+  dlg.showModal(); txt.focus();
+}
+
+async function verSala() {
+  let sala = await API.sala(salaId), sel = sala?.active_question_id, firma, preguntas = [];
+  if (!sala) { app.replaceChildren(h("div", { className: "panel" }, h("h1", {}, "Esta sala no existe o no es tuya"), h("a", { href: "orador.html" }, "Ver tus salas"))); return; }
+  const url = enlaceSala(sala.code), izq = h("div", { className: "pila" }), der = h("section", { className: "caja pila" }), red = h("p", { className: "error", role: "status", hidden: true }, "Sin conexión. Reintentando…");
+  const mod = h("input", { type: "checkbox", checked: sala.moderated, onchange: async () => { try { await API.cambiarSala(salaId, { moderated: mod.checked }); } catch { mod.checked = !mod.checked; alert("No se pudo cambiar."); } } });
+  const copiar = h("button", { onclick: async () => { try { await navigator.clipboard.writeText(url); copiar.textContent = "Enlace copiado"; } catch { prompt("Copia el enlace:", url); } setTimeout(() => copiar.textContent = "Copiar enlace", 2000); } }, "Copiar enlace");
+  app.replaceChildren(h("div", { className: "panel" },
+    h("div", { className: "fila entre" }, h("div", {}, h("a", { href: "orador.html" }, "Tus salas"), h("h1", {}, sala.title)), h("a", { className: "btn", href: "pantalla.html?id=" + salaId, target: "_blank" }, "Abrir pantalla para proyectar")), red,
+    h("div", { className: "cols" },
+      h("div", { className: "pila" },
+        h("section", { className: "caja pila" }, h("div", { className: "compartir" }, qr(url), h("div", {}, h("p", { className: "suave chico" }, "Código de la sala"), h("p", { className: "codigo" }, sala.code))),
+          h("a", { className: "btn wsp", target: "_blank", rel: "noopener", href: "https://wa.me/?text=" + encodeURIComponent(`${sala.title}\nEntra aquí para responder las preguntas (es anónimo):\n${url}`) }, "Compartir por WhatsApp"), copiar,
+          h("label", { className: "check" }, mod, "Revisar respuestas abiertas antes de proyectarlas")),
+        h("button", { className: "pri", onclick: () => formPregunta(null, async d => { const q = await API.crearPregunta({ ...d, room_id: salaId }); sel = q.id; act(); }) }, "Nueva pregunta"), izq), der)));
+
+  const act = cadaRato(async () => {
+    const [s, qs, cs] = await Promise.all([API.sala(salaId), API.preguntas(salaId), API.conteos(salaId)]);
+    if (!s) { location.href = "orador.html"; return; }
+    sala = s; preguntas = qs;
+    if (!qs.some(q => q.id === sel)) sel = qs[0]?.id;
+    const pedida = sel, rs = pedida ? await API.respuestas(pedida) : [];
+    if (pedida !== sel) return act();
+    const f = JSON.stringify([s.active_question_id, qs, cs, sel, rs]); if (f === firma) return; firma = f;
+    const cuenta = id => cs.find(c => c.question_id === id) || { total: 0, pending: 0 };
+    izq.replaceChildren(...qs.map(q => { const c = cuenta(q.id), viva = q.id === s.active_question_id;
+      return h("button", { className: "item", "aria-current": String(q.id === sel), onclick: () => { sel = q.id; act(); } }, viva && h("span", { className: "punto chico" }, q.is_open ? "En vivo" : "En pantalla, cerrada"), h("b", {}, q.text),
+        h("span", { className: "suave chico" }, plural(c.total, "respuesta", "respuestas") + (c.pending ? ` · ${c.pending} por revisar` : ""))); }));
+    const q = qs.find(q => q.id === sel);
+    if (!q) { der.replaceChildren(h("h2", {}, "Crea tu primera pregunta"), h("p", { className: "suave" }, "Prepáralas antes de la charla y lánzalas una por una. El público solo ve la que esté en vivo.")); return; }
+    const viva = q.id === s.active_question_id, H = fn => hacer(async () => { await fn(); act(); }), pend = rs.filter(r => r.status === "pendiente").length;
+    der.replaceChildren(h("h2", {}, q.text),
+      h("div", { className: "fila" },
+        !viva ? h("button", { className: "vivo", onclick: H(async () => { await API.cambiarPregunta(q.id, { is_open: true }); await API.cambiarSala(salaId, { active_question_id: q.id }); }) }, "Lanzar pregunta")
+          : [h("button", { className: q.is_open ? "vivo" : "", onclick: H(() => API.cambiarPregunta(q.id, { is_open: !q.is_open })) }, q.is_open ? "Cerrar respuestas" : "Reabrir respuestas"), h("button", { onclick: H(() => API.cambiarSala(salaId, { active_question_id: null })) }, "Quitar de pantalla")],
+        !rs.length && h("button", { onclick: () => formPregunta(q, async d => { await API.cambiarPregunta(q.id, d); act(); }) }, "Editar"),
+        rs.length > 0 && h("button", { onclick: () => confirm("¿Borrar todas las respuestas de esta pregunta? No se puede deshacer.") && H(() => API.vaciar(q.id))() }, "Vaciar respuestas"),
+        h("button", { className: "peligro", onclick: () => confirm("¿Eliminar esta pregunta y sus respuestas? No se puede deshacer.") && H(() => API.borrarPregunta(q.id))() }, "Eliminar")),
+      h("label", { className: "check" }, h("input", { type: "checkbox", checked: q.show_results, onchange: e => H(() => API.cambiarPregunta(q.id, { show_results: e.target.checked }))() }), "Mostrar también las respuestas en los celulares"),
+      h("div", { className: "fila entre" }, h("h3", {}, plural(rs.length, "respuesta", "respuestas")), h("div", { className: "fila" }, pend > 0 && h("button", { className: "pri", onclick: H(() => API.aprobarTodas(q.id)) }, `Aprobar todas (${pend})`), h("button", { onclick: hacer(descargar) }, "Descargar sala para Excel"))),
+      q.type === "opcion" ? barras(q.options, contar(q, rs)) : rs.length ? h("div", {}, rs.map(r => h("div", { className: "resp " + r.status }, h("p", {}, r.text),
+        r.status === "visible" ? h("button", { onclick: H(() => API.cambiarRespuestas([r.id], "oculta")) }, "Ocultar") : h("div", { className: "fila" }, h("button", { className: "pri", onclick: H(() => API.cambiarRespuestas([r.id], "visible")) }, r.status === "oculta" ? "Mostrar" : "Aprobar"), r.status === "pendiente" && h("button", { onclick: H(() => API.cambiarRespuestas([r.id], "oculta")) }, "Ocultar")))))
+        : h("p", { className: "suave" }, viva ? "Esperando respuestas…" : "Lanza la pregunta para empezar a recibir respuestas."));
+  }, 2500, e => { red.hidden = !e; });
+
+  async function descargar() {
+    const celda = v => { v = String(v ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+    const filas = [["Pregunta", "Tipo", "Respuesta", "Estado", "Fecha y hora"]];
+    for (const q of preguntas) for (const r of (await API.respuestas(q.id)).reverse()) filas.push([q.text, q.type === "opcion" ? "Opción" : "Abierta", q.type === "opcion" ? q.options[r.option_idx] : r.text, r.status, new Date(r.created_at).toLocaleString("es-EC")]);
+    const a = h("a", { href: URL.createObjectURL(new Blob(["\ufeff" + filas.map(f => f.map(celda).join(";")).join("\r\n")], { type: "text/csv" })), download: `respuestas-${sala.code}.csv` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+}
+
+async function iniciar() {
+  try { if (!await API.usuario()) return login(); await (salaId ? verSala() : listaSalas()); }
+  catch (e) { console.error(e); app.replaceChildren(h("div", { className: "entrada pila" }, h("h1", {}, "No se pudo cargar"), h("p", {}, "Revisa tu conexión y los datos de config.js."), h("button", { onclick: () => location.reload() }, "Reintentar"))); }
+}
+iniciar();
+</script>
+</body>
+</html>
