@@ -2,6 +2,6 @@
 // Mientras estén vacíos, la página funciona en MODO DEMO: solo en este navegador.
 window.CONFIG = {
   NOMBRE: "Preguntas en vivo",
-  SUPABASE_URL: "",
-  SUPABASE_KEY: "" // clave pública ("publishable" o "anon"). NUNCA la "secret" ni "service_role".
+  SUPABASE_URL: "https://aixewnekilnymazehamy.supabase.co",
+  SUPABASE_KEY: "sb_publishable_AgirRwumoF0FOdFKDejeYw_E42ycFRA" // clave pública ("publishable" o "anon"). NUNCA la "secret" ni "service_role".
 };
